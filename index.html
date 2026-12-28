@@ -27,6 +27,7 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
 #filters button{padding:6px 14px;border-radius:999px;font-size:15px}
 #filters button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
 #copied{color:var(--dim);font-size:14px}
+#status{margin:0;padding:10px max(16px,3vw);background:var(--panel);border-bottom:1px solid var(--line);font-size:15px}
 #empty{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:center;max-width:1240px;margin:0 auto;padding:clamp(32px,7vw,96px) max(16px,5vw)}
 #empty h2{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 18px}
 #empty p{color:var(--dim);max-width:60ch;margin:0 0 14px}
@@ -83,7 +84,7 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
     <ol>
       <li>Branche le T7 sur l'iPad.</li>
       <li>Touche <strong>Ouvrir des photos</strong>, puis <strong>Choisir un fichier</strong> si un menu s'affiche.</li>
-      <li>Va dans le T7, ouvre un dossier, touche <strong>Sélectionner</strong> puis <strong>Tout sélectionner</strong> et <strong>Ouvrir</strong>.</li>
+      <li>Va dans le T7, ouvre un dossier, touche <strong>Sélectionner</strong> puis <strong>Tout sélectionner</strong> et <strong>Ouvrir</strong>. Avec beaucoup de photos, l'iPad met un moment à les préparer.</li>
       <li>Trie chaque photo : <strong>À travailler</strong> ou <strong>À laisser</strong>. La page passe toute seule à la suivante.</li>
     </ol>
     <div class="row">
@@ -104,6 +105,7 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
   </svg>
 </section>
 
+<p id="status" role="status" hidden></p>
 <main id="grid" hidden></main>
 <p id="none" hidden>Aucune photo dans ce filtre.</p>
 
@@ -245,6 +247,15 @@ function pump() {
       .catch(err => { item.error = err.message; paintCard(item); })
       .finally(() => { item.busy = false; running--; pump(); });
   }
+  paintProgress();
+}
+
+function say(text) { $('status').textContent = text; $('status').hidden = !text; }
+
+function paintProgress() {
+  const ready = S.items.filter(item => item.thumb || item.error).length;
+  if (running || queue.length) say(`Chargement des miniatures… ${ready} prêtes sur ${S.items.length}`);
+  else if ($('status').dataset.kind !== 'error') say('');
 }
 
 const seen = new IntersectionObserver(entries => {
@@ -299,7 +310,7 @@ function renderGrid() {
 
 function openFiles(list) {
   const files = [...list].filter(file => RAW_EXT.test(file.name));
-  if (!files.length) { $('copied').textContent = 'Aucun fichier RAW dans ce choix'; return; }
+  if (!files.length) { say('Aucun fichier RAW dans ce choix.'); return; }
   for (const item of S.items) if (item.thumb) URL.revokeObjectURL(item.thumb);
   files.sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, 'fr', { numeric: true }));
   S.items = files.map((file, index) => ({ file, index, name: file.name, key: file.name + ':' + file.size }));
@@ -313,7 +324,14 @@ function openFiles(list) {
   renderGrid();
 }
 
-for (const id of ['pick', 'pick2', 'pickdir']) $(id).addEventListener('change', event => { openFiles(event.target.files); event.target.value = ''; });
+for (const id of ['pick', 'pick2', 'pickdir']) {
+  $(id).addEventListener('click', () => { $('status').dataset.kind = ''; say("Choix des photos… Après « Ouvrir », l'iPad copie les photos avant de les montrer : avec beaucoup de photos, ça peut prendre plusieurs minutes."); });
+  $(id).addEventListener('cancel', () => say(''));
+  $(id).addEventListener('change', event => { say(event.target.files.length + ' fichiers reçus, préparation de la grille…'); openFiles(event.target.files); event.target.value = ''; paintProgress(); });
+}
+function showError(message) { $('status').dataset.kind = 'error'; say('Erreur : ' + message + '. Ferme l\'app et rouvre-la avec moins de photos.'); }
+addEventListener('error', event => showError(event.message || 'inconnue'));
+addEventListener('unhandledrejection', event => showError(event.reason?.message || String(event.reason)));
 if (!('webkitdirectory' in document.createElement('input'))) $('dirbtn').hidden = true;
 
 $('filters').addEventListener('click', event => {
