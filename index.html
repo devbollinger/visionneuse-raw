@@ -71,7 +71,8 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
 <body>
 <header>
   <h1>Visionneuse RAW</h1>
-  <button id="copy" hidden>Copier la liste à travailler</button>
+  <button id="send" class="primary" hidden>Copier vers À développer</button>
+  <button id="copy" hidden>Copier la liste</button>
   <span id="copied"></span>
   <label class="btn primary" for="pick">Ouvrir des photos<input type="file" id="pick" multiple></label>
   <nav id="filters" hidden aria-label="Filtrer les photos"></nav>
@@ -288,7 +289,7 @@ function paintFilters() {
   const num = counts();
   $('filters').innerHTML = FILTERS.map(([key, label]) =>
     `<button data-f="${key}" aria-pressed="${S.filter === key}">${label} · ${num[key]}</button>`).join('');
-  $('copy').hidden = !num.keep;
+  $('copy').hidden = $('send').hidden = !num.keep;
 }
 
 function renderGrid() {
@@ -413,6 +414,16 @@ $('close').addEventListener('click', closeViewer);
 $('zoombtn').addEventListener('click', () => setZoom(!S.zoom));
 $('keep').addEventListener('click', () => mark('keep'));
 $('drop').addEventListener('click', () => mark('drop'));
+const SHORTCUT = 'Copier vers À développer';
+const keepNames = () => S.items.filter(item => markOf(item) === 'keep').map(item => item.name);
+function shortcutUrl(names) {
+  return 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT) + '&input=text&text=' + encodeURIComponent(names.join('\n'));
+}
+$('send').addEventListener('click', () => {
+  const names = keepNames();
+  say(names.length + ' photos envoyées au raccourci « ' + SHORTCUT + ' ».');
+  location.href = shortcutUrl(names);
+});
 $('copy').addEventListener('click', async () => {
   const names = S.items.filter(item => markOf(item) === 'keep').map(item => item.name);
   try { await navigator.clipboard.writeText(names.join('\n')); $('copied').textContent = names.length + ' noms copiés'; }
