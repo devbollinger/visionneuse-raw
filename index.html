@@ -41,6 +41,8 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
 .card{position:relative;aspect-ratio:3/2;background:var(--panel);border-radius:4px;overflow:hidden;border:2px solid transparent;padding:0;min-height:0;display:block;width:100%}
 .card.keep{border-color:var(--red)}
 .card.drop img{opacity:.3}
+.card.trash img{opacity:.15}
+.card.trash b{background:#000c;color:var(--red);border:1px solid var(--red)}
 .card img{width:100%;height:100%;object-fit:contain;display:block}
 .card span{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 5px;font-size:13px;text-align:left;background:linear-gradient(transparent,#000a);color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card b{position:absolute;top:6px;right:6px;font-size:13px;line-height:1;padding:5px 8px;border-radius:999px;background:var(--red);color:#fff}
@@ -56,6 +58,9 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
 #vfoot button{min-width:150px;justify-content:center;font-weight:600}
 #keep.is{background:var(--red);border-color:var(--red);color:#fff}
 #drop.is{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+#trash{color:var(--red);border-color:var(--red)}
+#trash.is{background:#4a1510;color:#fff}
+#sendtrash{color:var(--red);border-color:var(--red)}
 #vpos{flex-basis:100%;text-align:center}
 #stage{position:relative;overflow:hidden;display:grid;place-items:center;touch-action:pan-y pinch-zoom}
 #stage.zoom{overflow:auto;place-items:start;touch-action:auto}
@@ -73,6 +78,7 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
   <h1>Visionneuse RAW</h1>
   <button id="send" class="primary" hidden>Copier vers À développer</button>
   <button id="copy" hidden>Copier la liste</button>
+  <button id="sendtrash" hidden>Mettre à la corbeille</button>
   <span id="copied"></span>
   <label class="btn primary" for="pick">Ouvrir des photos<input type="file" id="pick" multiple></label>
   <nav id="filters" hidden aria-label="Filtrer les photos"></nav>
@@ -86,7 +92,7 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
       <li>Branche le T7 sur l'iPad.</li>
       <li>Touche <strong>Ouvrir des photos</strong>, puis <strong>Choisir un fichier</strong> si un menu s'affiche.</li>
       <li>Va dans le T7, ouvre un dossier, touche <strong>Sélectionner</strong> puis <strong>Tout sélectionner</strong> et <strong>Ouvrir</strong>. Avec beaucoup de photos, l'iPad met un moment à les préparer.</li>
-      <li>Trie chaque photo : <strong>À travailler</strong> ou <strong>À laisser</strong>. La page passe toute seule à la suivante.</li>
+      <li>Trie chaque photo : <strong>À travailler</strong>, <strong>À laisser</strong> ou <strong>À supprimer</strong>. La page passe toute seule à la suivante.</li>
     </ol>
     <div class="row">
       <label class="btn primary" for="pick2">Ouvrir des photos<input type="file" id="pick2" multiple></label>
@@ -119,6 +125,7 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
   </div>
   <div id="stage"><img id="big" alt=""><span id="msg"></span></div>
   <div id="vfoot">
+    <button id="trash" aria-pressed="false">À supprimer</button>
     <button id="drop" aria-pressed="false">✕ À laisser</button>
     <button id="keep" aria-pressed="false">✓ À travailler</button>
     <span id="vpos"></span>
@@ -131,7 +138,8 @@ const $ = id => document.getElementById(id);
 const STORE = 'raw-viewer-tri';
 const S = { items: [], view: [], cur: -1, zoom: false, filter: 'all', marks: readMarks(), oldFav: readOldFav(), dirty: false };
 const RAW_EXT = /\.(rw2|dng|raf|arw|nef|cr2|cr3|orf|pef|srw|jpe?g)$/i;
-const FILTERS = [['all', 'Toutes'], ['todo', 'À trier'], ['keep', 'À travailler'], ['drop', 'À laisser']];
+const FILTERS = [['all', 'Toutes'], ['todo', 'À trier'], ['keep', 'À travailler'], ['drop', 'À laisser'], ['trash', 'À supprimer']];
+const TAGS = { keep: '✓ à travailler', drop: '✕ à laisser', trash: 'à supprimer' };
 
 function readMarks() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
 function readOldFav() { try { return new Set(JSON.parse(localStorage.getItem('raw-viewer-fav') || '[]')); } catch { return new Set(); } }
@@ -275,12 +283,12 @@ function paintCard(item) {
   if (item.thumb) { const img = document.createElement('img'); img.src = item.thumb; img.alt = ''; card.append(img); }
   if (item.error) { const err = document.createElement('div'); err.className = 'err'; err.textContent = item.error; card.append(err); }
   const label = document.createElement('span'); label.textContent = item.name; card.append(label);
-  if (mark !== 'todo') { const tag = document.createElement('b'); tag.textContent = mark === 'keep' ? '✓ à travailler' : '✕ à laisser'; card.append(tag); }
-  card.setAttribute('aria-label', 'Voir ' + item.name + (mark === 'keep' ? ', à travailler' : mark === 'drop' ? ', à laisser' : ''));
+  if (mark !== 'todo') { const tag = document.createElement('b'); tag.textContent = TAGS[mark]; card.append(tag); }
+  card.setAttribute('aria-label', 'Voir ' + item.name + (mark === 'todo' ? '' : ', ' + TAGS[mark].replace(/^. /, '')));
 }
 
 function counts() {
-  const out = { all: S.items.length, todo: 0, keep: 0, drop: 0 };
+  const out = { all: S.items.length, todo: 0, keep: 0, drop: 0, trash: 0 };
   for (const item of S.items) out[markOf(item)]++;
   return out;
 }
@@ -290,6 +298,7 @@ function paintFilters() {
   $('filters').innerHTML = FILTERS.map(([key, label]) =>
     `<button data-f="${key}" aria-pressed="${S.filter === key}">${label} · ${num[key]}</button>`).join('');
   $('copy').hidden = $('send').hidden = !num.keep;
+  $('sendtrash').hidden = !num.trash;
 }
 
 function renderGrid() {
@@ -368,12 +377,12 @@ async function show(pos) {
 
 function paintMark(item) {
   const mark = markOf(item);
-  for (const key of ['keep', 'drop']) {
+  for (const key of ['keep', 'drop', 'trash']) {
     $(key).classList.toggle('is', mark === key);
     $(key).setAttribute('aria-pressed', mark === key);
   }
   const num = counts();
-  $('vpos').textContent = `Photo ${S.cur + 1} sur ${S.view.length} · ${num.keep} à travailler · ${num.drop} à laisser · ${num.todo} à trier`;
+  $('vpos').textContent = `Photo ${S.cur + 1} sur ${S.view.length} · ${num.keep} à travailler · ${num.drop} à laisser · ${num.trash} à supprimer · ${num.todo} à trier`;
 }
 
 function mark(kind) {
@@ -414,16 +423,20 @@ $('close').addEventListener('click', closeViewer);
 $('zoombtn').addEventListener('click', () => setZoom(!S.zoom));
 $('keep').addEventListener('click', () => mark('keep'));
 $('drop').addEventListener('click', () => mark('drop'));
+$('trash').addEventListener('click', () => mark('trash'));
 const SHORTCUT = 'Copier vers À développer';
-const keepNames = () => S.items.filter(item => markOf(item) === 'keep').map(item => item.name);
-function shortcutUrl(names) {
-  return 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT) + '&input=text&text=' + encodeURIComponent(names.join('\n'));
+const TRASH_SHORTCUT = 'Mettre à la corbeille';
+const namesOf = kind => S.items.filter(item => markOf(item) === kind).map(item => item.name);
+const keepNames = () => namesOf('keep');
+function shortcutUrl(name, names) {
+  return 'shortcuts://run-shortcut?name=' + encodeURIComponent(name) + '&input=text&text=' + encodeURIComponent(names.join('\n'));
 }
-$('send').addEventListener('click', () => {
-  const names = keepNames();
-  say(names.length + ' photos envoyées au raccourci « ' + SHORTCUT + ' ».');
-  location.href = shortcutUrl(names);
-});
+function runShortcut(name, names) {
+  say(names.length + ' photos envoyées au raccourci « ' + name + ' ».');
+  location.href = shortcutUrl(name, names);
+}
+$('send').addEventListener('click', () => runShortcut(SHORTCUT, keepNames()));
+$('sendtrash').addEventListener('click', () => runShortcut(TRASH_SHORTCUT, namesOf('trash')));
 $('copy').addEventListener('click', async () => {
   const names = S.items.filter(item => markOf(item) === 'keep').map(item => item.name);
   try { await navigator.clipboard.writeText(names.join('\n')); $('copied').textContent = names.length + ' noms copiés'; }
@@ -444,6 +457,7 @@ document.addEventListener('keydown', event => {
   else if (event.key === 'ArrowRight' && !S.zoom) show(S.cur + 1);
   else if (event.key === 't') mark('keep');
   else if (event.key === 'l') mark('drop');
+  else if (event.key === 's') mark('trash');
   else if (event.key === 'z') setZoom(!S.zoom);
 });
 
