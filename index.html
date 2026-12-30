@@ -60,7 +60,10 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
 #drop.is{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 #trash{color:var(--red);border-color:var(--red)}
 #trash.is{background:#4a1510;color:#fff}
-#sendtrash{color:var(--red);border-color:var(--red)}
+#sendtrash,#erase{color:var(--red);border-color:var(--red)}
+#binmode[aria-pressed=true]{background:#4a1510;border-color:var(--red)}
+#back.is{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.card.restore b{background:var(--ink);color:var(--bg)}
 #vpos{flex-basis:100%;text-align:center}
 #stage{position:relative;overflow:hidden;display:grid;place-items:center;touch-action:pan-y pinch-zoom}
 #stage.zoom{overflow:auto;place-items:start;touch-action:auto}
@@ -79,6 +82,9 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
   <button id="send" class="primary" hidden>Copier vers À développer</button>
   <button id="copy" hidden>Copier la liste</button>
   <button id="sendtrash" hidden>Mettre à la corbeille</button>
+  <button id="erase" hidden>Effacer définitivement</button>
+  <button id="restore" hidden>Remettre en place</button>
+  <button id="binmode" aria-pressed="false" hidden>Revoir la Corbeille</button>
   <span id="copied"></span>
   <label class="btn primary" for="pick">Ouvrir des photos<input type="file" id="pick" multiple></label>
   <nav id="filters" hidden aria-label="Filtrer les photos"></nav>
@@ -126,6 +132,7 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
   <div id="stage"><img id="big" alt=""><span id="msg"></span></div>
   <div id="vfoot">
     <button id="trash" aria-pressed="false">À supprimer</button>
+    <button id="back" aria-pressed="false" hidden>↩ À remettre</button>
     <button id="drop" aria-pressed="false">✕ À laisser</button>
     <button id="keep" aria-pressed="false">✓ À travailler</button>
     <span id="vpos"></span>
@@ -136,10 +143,11 @@ header h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
 {
 const $ = id => document.getElementById(id);
 const STORE = 'raw-viewer-tri';
-const S = { items: [], view: [], cur: -1, zoom: false, filter: 'all', marks: readMarks(), oldFav: readOldFav(), dirty: false };
+const S = { items: [], view: [], cur: -1, zoom: false, filter: 'all', marks: readMarks(), oldFav: readOldFav(), dirty: false, bin: false };
 const RAW_EXT = /\.(rw2|dng|raf|arw|nef|cr2|cr3|orf|pef|srw|jpe?g)$/i;
 const FILTERS = [['all', 'Toutes'], ['todo', 'À trier'], ['keep', 'À travailler'], ['drop', 'À laisser'], ['trash', 'À supprimer']];
-const TAGS = { keep: '✓ à travailler', drop: '✕ à laisser', trash: 'à supprimer' };
+const BIN_FILTERS = [['all', 'Toutes'], ['trash', 'À supprimer'], ['restore', 'À remettre'], ['todo', 'Sans choix']];
+const TAGS = { keep: '✓ à travailler', drop: '✕ à laisser', trash: 'à supprimer', restore: '↩ à remettre' };
 
 function readMarks() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
 function readOldFav() { try { return new Set(JSON.parse(localStorage.getItem('raw-viewer-fav') || '[]')); } catch { return new Set(); } }
@@ -284,21 +292,26 @@ function paintCard(item) {
   if (item.error) { const err = document.createElement('div'); err.className = 'err'; err.textContent = item.error; card.append(err); }
   const label = document.createElement('span'); label.textContent = item.name; card.append(label);
   if (mark !== 'todo') { const tag = document.createElement('b'); tag.textContent = TAGS[mark]; card.append(tag); }
-  card.setAttribute('aria-label', 'Voir ' + item.name + (mark === 'todo' ? '' : ', ' + TAGS[mark].replace(/^. /, '')));
+  card.setAttribute('aria-label', 'Voir ' + item.name + (mark === 'todo' ? '' : ', ' + TAGS[mark].replace(/^[✓✕↩] /, '')));
 }
 
 function counts() {
-  const out = { all: S.items.length, todo: 0, keep: 0, drop: 0, trash: 0 };
+  const out = { all: S.items.length, todo: 0, keep: 0, drop: 0, trash: 0, restore: 0 };
   for (const item of S.items) out[markOf(item)]++;
   return out;
 }
 
 function paintFilters() {
   const num = counts();
-  $('filters').innerHTML = FILTERS.map(([key, label]) =>
+  $('filters').innerHTML = (S.bin ? BIN_FILTERS : FILTERS).map(([key, label]) =>
     `<button data-f="${key}" aria-pressed="${S.filter === key}">${label} · ${num[key]}</button>`).join('');
-  $('copy').hidden = $('send').hidden = !num.keep;
-  $('sendtrash').hidden = !num.trash;
+  $('copy').hidden = $('send').hidden = S.bin || !num.keep;
+  $('sendtrash').hidden = S.bin || !num.trash;
+  $('erase').hidden = !S.bin || !num.trash;
+  $('restore').hidden = !S.bin || !num.restore;
+  $('binmode').hidden = !S.items.length;
+  $('binmode').setAttribute('aria-pressed', S.bin);
+  $('binmode').textContent = S.bin ? 'Quitter la Corbeille' : 'Revoir la Corbeille';
 }
 
 function renderGrid() {
@@ -377,12 +390,16 @@ async function show(pos) {
 
 function paintMark(item) {
   const mark = markOf(item);
-  for (const key of ['keep', 'drop', 'trash']) {
-    $(key).classList.toggle('is', mark === key);
-    $(key).setAttribute('aria-pressed', mark === key);
+  for (const [id, key] of [['keep', 'keep'], ['drop', 'drop'], ['trash', 'trash'], ['back', 'restore']]) {
+    $(id).classList.toggle('is', mark === key);
+    $(id).setAttribute('aria-pressed', mark === key);
   }
+  $('keep').hidden = $('drop').hidden = S.bin;
+  $('back').hidden = !S.bin;
   const num = counts();
-  $('vpos').textContent = `Photo ${S.cur + 1} sur ${S.view.length} · ${num.keep} à travailler · ${num.drop} à laisser · ${num.trash} à supprimer · ${num.todo} à trier`;
+  $('vpos').textContent = S.bin
+    ? `Photo ${S.cur + 1} sur ${S.view.length} · ${num.trash} à supprimer · ${num.restore} à remettre · ${num.todo} sans choix`
+    : `Photo ${S.cur + 1} sur ${S.view.length} · ${num.keep} à travailler · ${num.drop} à laisser · ${num.trash} à supprimer · ${num.todo} à trier`;
 }
 
 function mark(kind) {
@@ -403,7 +420,7 @@ function setZoom(on) {
 }
 
 let lastFocus = null;
-function openViewer(pos) { lastFocus = document.activeElement; S.dirty = false; $('viewer').classList.add('on'); document.body.style.overflow = 'hidden'; show(pos); $('keep').focus(); }
+function openViewer(pos) { lastFocus = document.activeElement; S.dirty = false; $('viewer').classList.add('on'); document.body.style.overflow = 'hidden'; show(pos); $(S.bin ? 'trash' : 'keep').focus(); }
 function closeViewer() {
   token++;
   $('viewer').classList.remove('on');
@@ -424,6 +441,14 @@ $('zoombtn').addEventListener('click', () => setZoom(!S.zoom));
 $('keep').addEventListener('click', () => mark('keep'));
 $('drop').addEventListener('click', () => mark('drop'));
 $('trash').addEventListener('click', () => mark('trash'));
+$('back').addEventListener('click', () => mark('restore'));
+$('binmode').addEventListener('click', () => {
+  S.bin = !S.bin;
+  S.filter = 'all';
+  $('status').dataset.kind = '';
+  say(S.bin ? 'Mode Corbeille : ouvre le dossier Corbeille du T7, puis choisis pour chaque photo À supprimer ou À remettre.' : '');
+  renderGrid();
+});
 const SHORTCUT = 'Copier vers À développer';
 const TRASH_SHORTCUT = 'Mettre à la corbeille';
 const namesOf = kind => S.items.filter(item => markOf(item) === kind).map(item => item.name);
@@ -437,6 +462,14 @@ function runShortcut(name, names) {
 }
 $('send').addEventListener('click', () => runShortcut(SHORTCUT, keepNames()));
 $('sendtrash').addEventListener('click', () => runShortcut(TRASH_SHORTCUT, namesOf('trash')));
+$('erase').addEventListener('click', () => runShortcut('Vider la corbeille', namesOf('trash')));
+$('restore').addEventListener('click', () => {
+  const items = S.items.filter(item => markOf(item) === 'restore');
+  for (const item of items) delete S.marks[item.key];
+  saveMarks();
+  runShortcut('Restaurer', items.map(item => item.name));
+  renderGrid();
+});
 $('copy').addEventListener('click', async () => {
   const names = S.items.filter(item => markOf(item) === 'keep').map(item => item.name);
   try { await navigator.clipboard.writeText(names.join('\n')); $('copied').textContent = names.length + ' noms copiés'; }
@@ -455,9 +488,10 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') closeViewer();
   else if (event.key === 'ArrowLeft' && !S.zoom) show(S.cur - 1);
   else if (event.key === 'ArrowRight' && !S.zoom) show(S.cur + 1);
-  else if (event.key === 't') mark('keep');
-  else if (event.key === 'l') mark('drop');
+  else if (event.key === 't' && !S.bin) mark('keep');
+  else if (event.key === 'l' && !S.bin) mark('drop');
   else if (event.key === 's') mark('trash');
+  else if (event.key === 'r' && S.bin) mark('restore');
   else if (event.key === 'z') setZoom(!S.zoom);
 });
 

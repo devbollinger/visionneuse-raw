@@ -1,4 +1,4 @@
-const CACHE = 'visionneuse-raw-v4';
+const CACHE = 'visionneuse-raw-v5';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', event => {
